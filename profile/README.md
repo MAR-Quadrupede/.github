@@ -144,24 +144,28 @@ stateDiagram-v2
 
 ---
 
-## Quick Start — Docker Compose
+## Deployment & Orchestration — Kubernetes (K3s on Edge)
 
-Clone the workspace and launch all services with a single command. Hardware device paths (`/dev/ttyACM0`, `/dev/ttyUSB0`, `/dev/video*`) are commented in the compose file and can be enabled when physical hardware is connected.
+The platform is designed to run on **Raspberry Pi 5** orchestrated via **K3s** (lightweight Kubernetes for ARM64). Every microservice runs in an isolated container with declarative lifecycle management, automated restarts, and CoreDNS service discovery.
 
 ```bash
-git clone https://github.com/MAR-Quadrupede/mar-gateway    # clone any repo that has docker-compose.yml
-# OR clone the workspace monorepo (if available)
+# Automated single-command installation & runner bootstrap:
+curl -sSL https://raw.githubusercontent.com/MAR-Quadrupede/mar-gateway/main/setup_rpi.sh | bash
 
-docker compose up -d --build
+# Or apply declarative Kubernetes manifests directly:
+kubectl apply -k k8s/
 ```
 
-Services will be available at:
-- **Dashboard UI** → `http://localhost:3000`
-- **Video Stream (MJPEG)** → `http://localhost:8080/stream/left`
-- **WebSocket Telemetry** → `ws://localhost:8765`
-- **MQTT Broker** → `localhost:1883`
+Access points:
+- **Dashboard Web UI** → `http://localhost:30000` (or NodePort 3000)
+- **Video Stream (MJPEG)** → `http://localhost:30080/stream/left`
+- **WebSocket Telemetry Gateway** → `ws://localhost:30765`
+- **MQTT Message Fabric** → `mar-mosquitto:1883`
 
-To enable physical hardware, uncomment the `devices:` blocks in `docker-compose.yml` for each relevant service.
+Docker Compose is also supported for local workstation testing:
+```bash
+docker compose up -d --build
+```
 
 ---
 
