@@ -157,7 +157,10 @@ kubectl apply -k k8s/
 ```
 
 Access points:
-- **Dashboard Web UI** → `http://localhost:30000` (or NodePort 3000)
+- **Dashboard Web UI** → `http://localhost:30000` (or :3000)
+- **Grafana Observability** → `http://localhost:30300` (admin / admin)
+- **Portainer Cluster GUI** → `http://localhost:30900`
+- **Prometheus Metrics** → `http://localhost:30090`
 - **Video Stream (MJPEG)** → `http://localhost:30080/stream/left`
 - **WebSocket Telemetry Gateway** → `ws://localhost:30765`
 - **MQTT Message Fabric** → `mar-mosquitto:1883`
