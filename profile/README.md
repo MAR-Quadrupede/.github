@@ -2,12 +2,12 @@
 
 # M.A.R. — Multi-legged Autonomous Robot
 
-**Quadruped Robotics Platform with Active 3D Perception, On-Edge AI and Microservices Architecture**
+**Quadruped Robotics Platform with Active 3D Perception, On-Edge AI, LoRa Dual-Transport and Microservices Architecture**
 
 ---
 
 *A high-performance autonomous locomotion system inspired by biomechanical engineering principles,*  
-*integrating real-time stereoscopic computer vision, 360° LiDAR sensing and reactive decision intelligence.*
+*integrating real-time stereoscopic computer vision, 360° LiDAR sensing, long-range LoRa RF telemetry and reactive decision intelligence.*
 
 ---
 
@@ -15,14 +15,16 @@
 
 ## Overview
 
-**M.A.R.** is an advanced robotics project that combines mechatronic engineering, on-edge artificial intelligence and autonomous reactive navigation into a four-legged platform inspired by the architecture of Boston Dynamics Spot.
+**M.A.R.** is an advanced robotics project combining mechatronic engineering, on-edge artificial intelligence, and autonomous reactive navigation into a four-legged platform inspired by the architecture of Boston Dynamics Spot.
 
 The system is built around a core principle of **Active Perception**: rather than continuously processing high-resolution 360° video streams at a prohibitive computational cost, the robot adopts a strategy similar to biological vision — a fast perimetral scan, a targeted saccade toward the detected anomaly, and high-fidelity semantic understanding only where it matters.
+
+All communication between the commander/operator devices and the rover passes through a dedicated field node: the **M.A.R. Ground Station** (RPi DietPi + Waveshare SX1262 LoRa HAT), utilizing **LoRa 868 MHz as the primary main link** and high-speed IP as a transparent fallback.
 
 ```mermaid
 flowchart TD
     subgraph Perimetral_Sensing ["Perimetral Sensing Layer"]
-        LIDAR["360° LiDAR (USB)"] --> DETECT["Obstacle / Anomaly Detection"]
+        LIDAR["360° LiDAR (STL-27L)"] --> DETECT["Obstacle / Anomaly Detection"]
     end
 
     DETECT -->|"Azimuth θ Computation"| SACCADE["Active Camera Pointing (Saccade)"]
@@ -41,9 +43,21 @@ flowchart TD
         FIRMWARE --> SERVOS["4× Abduction Servos"]
     end
 
-    subgraph Supervision ["Operator Supervision"]
-        ENGINE -.-> DASHBOARD["Web Dashboard · Next.js 14 · WebSocket Telemetry"]
+    subgraph Ground_Station ["M.A.R. Ground Station · RPi 3/4 DietPi"]
+        GS["mar-ground-station · Dual-Transport Hub & Watchdog"]
+        WIFI_AP["Standalone Wi-Fi AP (192.168.42.1) / LAN"]
     end
+
+    subgraph Supervision ["Commander & Operator Devices"]
+        DASHBOARD["mar-dashboard · Next.js 14 / TypeScript"]
+        MOBILE["mar-mobile · React Native / Rust Core"]
+    end
+
+    ENGINE <==|"MAIN LINK: LoRa Radio 868 MHz (SX1262)"| GS
+    ENGINE -.->|"FALLBACK: High-Speed IP (Wi-Fi/Tailscale)"| GS
+    GS <--> WIFI_AP
+    WIFI_AP <--> DASHBOARD
+    WIFI_AP <--> MOBILE
 ```
 
 ---
@@ -57,40 +71,86 @@ The quadruped features 4 symmetrical legs (Front Left, Front Right, Rear Left, R
 
 | Component | Hardware | Role |
 | :--- | :--- | :--- |
-| **High-Level Brain** | Raspberry Pi 5 (8 GB) | LiDAR processing, stereo acquisition, YOLO inference, FSM, WebSocket server |
+| **High-Level Brain** | Raspberry Pi 5 (8 GB) | LiDAR processing, stereo acquisition, YOLO inference, FSM, Gateway |
 | **Low-Level Controller** | Arduino Mega / GIGA | Inverse kinematics, gait patterns, PID motor control, safety watchdog |
+| **Field Ground Station** | Raspberry Pi 3/4 (DietPi) | LoRa 868 MHz transceiver, Dual-Transport router, Commander watchdog, Wi-Fi AP |
 | **3D Vision** | Global Shutter Stereo Camera | Synchronised stereo acquisition, no rolling-shutter artefacts during motion |
-| **Spatial Telemetry** | 360° USB LiDAR | Continuous environment scan, obstacle azimuth and proximity detection |
+| **Spatial Telemetry** | 360° USB LiDAR (STL-27L) | Continuous environment scan, obstacle azimuth and proximity detection |
+| **Long-Range Radio Link** | Waveshare SX1262 LoRa HAT | 868.0 MHz RF link for robust beyond-line-of-sight telemetry and teleop |
 
 ---
 
-## Software Architecture — Microservices
+## Software Architecture — Microservices & Repositories
 
-The software is structured as **7 independent microservices**, each living in its own repository, communicating over an internal MQTT message bus and orchestrated via Docker Compose.
+The software is structured as **11 independent microservices & components**, each living in its own repository, communicating over an internal MQTT message bus on the robot, and interfaced through the Ground Station in the field.
 
-| Repository | Language | Host | Responsibility |
+| Repository | Language / Stack | Host | Responsibility |
 | :--- | :--- | :--- | :--- |
-| [mar-firmware](https://github.com/MAR-Quadrupede/mar-firmware) | C++ / PlatformIO | Microcontroller | Inverse kinematics, gait engine, PID, hardware safety watchdog |
-| [mar-serial-bridge](https://github.com/MAR-Quadrupede/mar-serial-bridge) | Python | Raspberry Pi 5 | USB serial HAL, heartbeat generator, telemetry publisher |
-| [mar-lidar-service](https://github.com/MAR-Quadrupede/mar-lidar-service) | Python | Raspberry Pi 5 | 360° LiDAR driver, sector analyser, saccade proximity trigger |
-| [mar-vision-service](https://github.com/MAR-Quadrupede/mar-vision-service) | Python | Raspberry Pi 5 | Stereo depth (StereoSGBM), YOLO on-edge inference, MJPEG streaming |
-| [mar-decision-engine](https://github.com/MAR-Quadrupede/mar-decision-engine) | Python | Raspberry Pi 5 | Safety FSM, active perception, sensor fusion, obstacle avoidance |
-| [mar-gateway](https://github.com/MAR-Quadrupede/mar-gateway) | Python | Raspberry Pi 5 | MQTT broker (Mosquitto) + WebSocket gateway for the dashboard |
-| [mar-dashboard](https://github.com/MAR-Quadrupede/mar-dashboard) | TypeScript / Next.js 14 | Browser / RPi 5 | Operator UI, telemetry, 2D radar, video stream, E-Stop |
+| [mar-ground-station](https://github.com/MAR-Quadrupede/mar-ground-station) | Python / asyncio / DietPi | RPi 3/4 (Field) | **LoRa 868MHz Main Link**, IP fallback, field Wi-Fi AP, Commander watchdog, WebSocket/REST API |
+| [mar-mobile](https://github.com/MAR-Quadrupede/mar-mobile) | React Native / Expo / Rust | iOS / Android | Native mobile cockpit, haptic E-STOP, 360° polar LiDAR radar, zero buffer-bloat streaming |
+| [mar-dashboard](https://github.com/MAR-Quadrupede/mar-dashboard) | TypeScript / Next.js 14 | Browser / PC | Operator cockpit, telemetry, 2D radar, video stream, E-Stop, LoRa/IP telemetry parsing |
+| [mar-gateway](https://github.com/MAR-Quadrupede/mar-gateway) | Python / asyncio | Raspberry Pi 5 | Inter-service MQTT broker (Mosquitto) + LoRa Radio driver + Unified Command Hub |
+| [mar-decision-engine](https://github.com/MAR-Quadrupede/mar-decision-engine) | Python | Raspberry Pi 5 | Authoritative Safety FSM, active perception, sensor fusion, risk modeling |
+| [mar-vision-service](https://github.com/MAR-Quadrupede/mar-vision-service) | Python / OpenCV / YOLO | Raspberry Pi 5 | Stereo depth (StereoSGBM), YOLO on-edge inference, MJPEG multi-stream |
+| [mar-lidar-service](https://github.com/MAR-Quadrupede/mar-lidar-service) | Python | Raspberry Pi 5 | 360° LiDAR driver, sector analyzer, obstacle proximity trigger |
+| [mar-serial-bridge](https://github.com/MAR-Quadrupede/mar-serial-bridge) | Python | Raspberry Pi 5 | USB serial HAL to Arduino, IMU & ultrasonic ingestion, motor heartbeat |
+| [mar-firmware](https://github.com/MAR-Quadrupede/mar-firmware) | C++ / PlatformIO | Microcontroller | Inverse kinematics, gait engine (Trot, Walk, Sit, Stand), hardware safety watchdog |
+| [mar-auth-proxy](https://github.com/MAR-Quadrupede/mar-auth-proxy) | Caddy / Authelia / Docker | Raspberry Pi 5 | Zero-Trust ingress, Cloudflare Tunnel (`*.gianlucamorello.it`), forward-auth SSO |
+| [mar-storage-service](https://github.com/MAR-Quadrupede/mar-storage-service) | PostgreSQL / Redis / MinIO | Raspberry Pi 5 | Local persistence, state caching, S3 object storage for stereo snapshots & point clouds |
 
-### Inter-Service Communication
+---
 
-All Raspberry Pi 5 services exchange data via **MQTT Pub/Sub topics** (Eclipse Mosquitto), decoupling each service completely:
+## Dual-Transport & Ground Station Architecture
 
-| Topic | Direction | Description |
-| :--- | :--- | :--- |
-| `mar/lidar/alert` | LiDAR → Decision Engine | Obstacle azimuth θ, sector, distance (m) |
-| `mar/lidar/scan` | LiDAR → Gateway → Dashboard | 360° compressed point cloud for radar widget |
-| `mar/vision/detections` | Vision → Decision Engine | Semantic class, 3D coordinates (X, Y, Z), confidence |
-| `mar/control/motion` | Decision Engine → Serial Bridge | Kinematic macro-command (FORWARD, TURN\_L, STOP…) |
-| `mar/hardware/telemetry` | Serial Bridge → Gateway → Dashboard | Battery voltage, current, pitch, roll, FSM state |
-| `mar/safety/estop` | Dashboard / Any → Serial Bridge | Priority emergency stop signal |
-| `mar/fsm/state` | Decision Engine → Gateway → Dashboard | Current FSM state for UI |
+The communication link features a **Dual-Transport model with LoRa Radio Priority**:
+
+```
+                       ┌──────────────────────────────────────────────┐
+                       │   DISPOSITIVO COMANDANTE / OPERATORE        │
+                       │   (mar-mobile, mar-dashboard)                │
+                       └──────────────────────┬───────────────────────┘
+                                              │ Wi-Fi AP (192.168.42.1)
+                                              │ o Cavo Ethernet
+                                              ▼
+                    ┌────────────────────────────────────────────────────┐
+                    │      M.A.R. GROUND STATION (RPi 3/4 - DietPi)     │
+                    │                                                    │
+                    │  [REST API HTTP:8000]    [WebSocket Server:8765]   │
+                    │  [Commander Watchdog]    [State & Metrics Store]   │
+                    │                                                    │
+                    │           Dual-Transport Router & Arbitrator       │
+                    └─────────────────┬──────────────────┬───────────────┘
+                                      │                  │
+                [MAIN LINK PRIMARIO]  │                  │ [FALLBACK TRASPARENTE]
+            Link Radio LoRa 868 MHz   │                  │ Connessione IP (Rete/LAN)
+            (Waveshare SX1262)        │                  │ (mar-gateway:8765)
+                                      ▼                  ▼
+                       ┌──────────────────────┐  ┌──────────────────────┐
+                       │ Waveshare SX1262 HAT │  │  mar-gateway:8765    │
+                       │ (RF 868.0 MHz)       │  │  (IP / Tailscale)    │
+                       └──────────────┬───────┘  └──────────────┬───────┘
+                                      │                         │
+                                      └────────────┬────────────┘
+                                                   │
+                                                   ▼
+                                    ┌─────────────────────────────┐
+                                    │    ROVER QUADRUPEDE M.A.R.   │
+                                    │  (mar-gateway & Bus MQTT)   │
+                                    └─────────────────────────────┘
+```
+
+### Key Operational Policies:
+1. **LoRa 868 MHz as Primary Main Link**:
+   - The primary command and telemetry channel operates over the long-range 868.0 MHz RF band using Waveshare SX1262 hardware.
+   - Resilient against lack of cellular coverage, local Wi-Fi range limitations, or electronic jamming.
+2. **Transparent IP Fallback**:
+   - If the radio link is unavailable or in high-bandwidth field environments (Ethernet/Tailscale), the Ground Station router automatically promotes the IP connection.
+3. **Simultaneous Dual-Broadcast E-STOP**:
+   - Emergency stop commands (`ESTOP`) bypass queue arbitration and are **broadcast simultaneously over BOTH LoRa (burst x3) and IP** to ensure immediate motor cut.
+4. **Commander Watchdog (Dead-Man's Switch)**:
+   - If an active operator disconnects from the Ground Station's Wi-Fi while the quadruped is walking, the Ground Station automatically sends a safety `STOP` command to the rover within 1.5 seconds.
+5. **Headless Field Gateway**:
+   - Operates on DietPi with minimal RAM footprint (< 30 MB), serving standard WebSocket (`:8765`) and REST (`:8000`) endpoints for native client apps without requiring an in-browser Web UI.
 
 ---
 
@@ -146,7 +206,7 @@ stateDiagram-v2
 
 ## Deployment & Orchestration — Kubernetes (K3s on Edge)
 
-The platform is designed to run on **Raspberry Pi 5** orchestrated via **K3s** (lightweight Kubernetes for ARM64). Every microservice runs in an isolated container with declarative lifecycle management, automated restarts, and CoreDNS service discovery.
+The platform runs on **Raspberry Pi 5** orchestrated via **K3s** (lightweight Kubernetes for ARM64). Every robot microservice runs in an isolated container with declarative lifecycle management, automated restarts, and CoreDNS service discovery.
 
 ```bash
 # Automated single-command installation & runner bootstrap:
@@ -156,8 +216,9 @@ curl -sSL https://raw.githubusercontent.com/MAR-Quadrupede/mar-gateway/main/setu
 kubectl apply -k k8s/
 ```
 
-Access points:
-- **Dashboard Web UI** → `http://localhost:30000` (or :3000)
+Access points on the robot:
+- **Cloudflare Zero-Trust Ingress** → `https://mar-dashboard.gianlucamorello.it`
+- **Dashboard Web UI (Local)** → `http://localhost:3000` (NodePort :30000)
 - **Grafana Observability** → `http://localhost:30300` (admin / admin)
 - **Portainer Cluster GUI** → `http://localhost:30900`
 - **Prometheus Metrics** → `http://localhost:30090`
@@ -165,46 +226,14 @@ Access points:
 - **WebSocket Telemetry Gateway** → `ws://localhost:30765`
 - **MQTT Message Fabric** → `mar-mosquitto:1883`
 
-Docker Compose is also supported for local workstation testing:
-```bash
-docker compose up -d --build
-```
-
----
-
-## Serial Protocol — Raspberry Pi 5 ↔ Arduino
-
-Communication uses a structured ASCII protocol over USB at **115200 baud**:
-
-**Downlink (RPi 5 → Arduino)**
-
-```
-CMD:FORWARD,<speed_0_100>
-CMD:STOP
-CMD:TURN_L,<deg>
-CMD:TURN_R,<deg>
-CMD:STAND,<height_mm>
-CMD:SIT
-CMD:HIP_WIDTH,<angle_deg>
-CMD:PING                    ← heartbeat to keep watchdog alive (every 200 ms)
-```
-
-**Uplink (Arduino → RPi 5)**
-
-```
-TLM:STATUS=<OK|WARN|FAULT>,BATT=<V>,CURR=<A>,PITCH=<deg>,ROLL=<deg>
-```
-
-> **Safety watchdog:** if Arduino does not receive a valid packet within **500 ms**, it immediately enters `EMERGENCY_STANDSTILL`, cutting all motor power regardless of any ongoing gait sequence.
-
 ---
 
 ## Team
 
 | Area | Responsibilities |
 | :--- | :--- |
-| **Software Engineering** | LiDAR & stereo sensor drivers, 3D vision pipeline (YOLO + disparity), active perception & saccade logic, AI decision FSM, serial protocol, Next.js web dashboard |
-| **Electronics & Mechatronics** | Battery sizing, BMS & power delivery, motor driver wiring, Arduino firmware & inverse kinematics, PID tuning, servo calibration & belt transmission |
+| **Software Engineering** | LiDAR & stereo sensor drivers, 3D vision pipeline (YOLO + disparity), active perception & saccade logic, AI decision FSM, serial protocol, Ground Station dual-transport relay, Next.js web dashboard, mobile app |
+| **Electronics & Mechatronics** | Battery sizing, BMS & power delivery, motor driver wiring, Arduino firmware & inverse kinematics, PID tuning, servo calibration, LoRa HAT integration & belt transmission |
 
 ---
 
@@ -212,6 +241,6 @@ TLM:STATUS=<OK|WARN|FAULT>,BATT=<V>,CURR=<A>,PITCH=<deg>,ROLL=<deg>
 
 **M.A.R. Robotics Team** — 2026
 
-*All repositories in this organisation are private. Access is restricted to team members.*
+*Modello Autonomo Robotico · Multi-legged Autonomous Robot*
 
 </div>
