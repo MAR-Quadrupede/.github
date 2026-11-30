@@ -27,7 +27,7 @@ flowchart TD
         LIDAR["360° LiDAR (STL-27L)"] --> DETECT["Obstacle / Anomaly Detection"]
     end
 
-    DETECT -->|"Azimuth θ Computation"| SACCADE["Active Camera Pointing (Saccade)"]
+    DETECT -->|Azimuth Computation| SACCADE["Active Camera Pointing (Saccade)"]
 
     subgraph Vision_Intelligence ["Vision & Spatial Intelligence · Raspberry Pi 5"]
         SACCADE --> STEREO["3D Global Shutter Stereo Camera"]
@@ -38,7 +38,7 @@ flowchart TD
     end
 
     subgraph Hardware_Control ["Low-Level Motion Control · Arduino"]
-        ENGINE -->|"Serial USB: CMD:FORWARD, CMD:STOP, CMD:EVADE..."| FIRMWARE["Arduino Firmware · Inverse Kinematics & Gait Engine"]
+        ENGINE -->|Serial Commands| FIRMWARE["Arduino Firmware · Inverse Kinematics & Gait Engine"]
         FIRMWARE --> MOTORS["4× Hip DC Motors + Belt-Drive Knees"]
         FIRMWARE --> SERVOS["4× Abduction Servos"]
     end
@@ -53,8 +53,8 @@ flowchart TD
         MOBILE["mar-mobile · React Native / Rust Core"]
     end
 
-    ENGINE <==|"MAIN LINK: LoRa Radio 868 MHz (SX1262)"| GS
-    ENGINE -.->|"FALLBACK: High-Speed IP (Wi-Fi/Tailscale)"| GS
+    GS <-->|MAIN LINK: LoRa Radio 868 MHz| ENGINE
+    GS -.->|FALLBACK: High-Speed IP| ENGINE
     GS <--> WIFI_AP
     WIFI_AP <--> DASHBOARD
     WIFI_AP <--> MOBILE
